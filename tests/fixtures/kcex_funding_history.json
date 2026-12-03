@@ -1,0 +1,1 @@
+{"success":true,"code":0,"data":{"pageSize":3,"totalCount":2984,"totalPage":995,"currentPage":1,"resultList":[{"symbol":"BTC_USDT","fundingRate":0.000069,"settleTime":1796256000000,"collectCycle":8},{"symbol":"BTC_USDT","fundingRate":0.000076,"settleTime":1796227200000,"collectCycle":8},{"symbol":"BTC_USDT","fundingRate":0.000022,"settleTime":1796198400000,"collectCycle":8}]}}

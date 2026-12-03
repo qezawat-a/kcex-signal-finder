@@ -1,0 +1,12 @@
+.env
+/data/
+__pycache__/
+*.pyc
+.pytest_cache/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.apk
+research/results/
+research/*.json

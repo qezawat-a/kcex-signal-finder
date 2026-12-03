@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.KcexSignalFinder" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@color/launcher_bg</item>
+        <item name="android:windowBackground">@color/launcher_bg</item>
+    </style>
+</resources>

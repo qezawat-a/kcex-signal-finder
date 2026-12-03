@@ -1,0 +1,3 @@
+# Core runs on the Python standard library alone (3.10+).
+# websockets: KCEX/MEXC futures websocket + Slack Socket Mode (pure-python fallback, installs on Termux).
+websockets>=12

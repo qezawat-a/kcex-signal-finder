@@ -1,0 +1,4 @@
+# SOCKS5 proxy support for KCEX_PROXY=socks5://... (pure python)
+PySocks>=1.7
+# tests
+pytest>=7

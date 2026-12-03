@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">KCEX Signals</string>
+    <string name="w_prices">KCEX price list</string>
+    <string name="w_coin">KCEX coin (big price)</string>
+    <string name="w_signals">KCEX latest signals</string>
+    <string name="w_movers">KCEX scanner movers</string>
+    <string name="w_alerts">KCEX alarms</string>
+    <string name="w_prices_desc">Prices of your chosen coins</string>
+    <string name="w_coin_desc">One coin: big price, 24h change, sparkline</string>
+    <string name="w_signals_desc">Latest signals with entry / SL / TP</string>
+    <string name="w_movers_desc">Top results of a scanner preset</string>
+    <string name="w_alerts_desc">Most recent alarms</string>
+</resources>

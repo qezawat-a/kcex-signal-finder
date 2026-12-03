@@ -1,0 +1,33 @@
+# Fixes in 1.0.1 (2026-12-03)
+
+1. **24h % change was wrong (main bug: MEME +108% missing from the gainers list).**
+   `riseFallRate` from KCEX is the change since the UTC+8 day open (00:00 Beijing = 19:30 Tehran),
+   not a 24h change. The rolling 24h figure the KCEX app shows is `riseFallRatesOfTimezone[0]`.
+   Example on 2026-12-03: MEME_USDT riseFallRate +7%, rolling 24h +106% (app: +108.5%).
+   Fixed in `data/kcex.py` (`rolling_change_rate`, `Ticker.open24`). Affects /top, /price,
+   scanner gainers/losers/top_movers, change alarms, the daily summary, widgets and the AI agent.
+2. **WebSocket tickers dropped funding, OI and bid/ask, and switched back to the UTC+8 change.**
+   The `push.tickers` frame has none of those fields. WS ticks are now merged onto the last REST
+   snapshot (refreshed every 60 s) and priced against the 24h-ago open (`data/manager.py`).
+3. **Signal tracker closed almost every signal as TP1_BE (+0.50R).** Each tick re-reads all bars
+   from the start; once TP1 was touched, an earlier dip below entry (even inside the bar the
+   signal was issued in, before the signal) closed it at break-even. Now the break-even stop only
+   applies after the TP1 bar (saved in `meta.tp1_t`), and pre-signal bar ranges are ignored
+   (the rest of that bar is checked with 1m candles). (`signals.py`)
+4. **Auto-scan could push a signal opposite to the scanner's bias** (e.g. LONG with bearish tags).
+   The signal side must now match the scan bias. (`engine.py`)
+5. **AI agent said it "couldn't run top_tickers" and repeated old numbers.** Extra/null tool
+   arguments from the LLM raised TypeError. `call_tool` now drops unknown keys and nulls; the
+   system prompt forbids reusing numbers from earlier messages, gives the current time, asks for
+   plain text; the step limit now returns an answer instead of nothing. (`agent/tools.py`, `agent/llm.py`)
+6. **Telegram showed literal `**` and `##`.** Markdown is stripped before sending. (`bots/telegram.py`)
+7. **`listing` alarm never fired** when the scanner ran first (both shared `mark_seen`). It now keeps
+   its own known-symbol set. (`alerts.py`)
+8. **`.gitignore` excluded the whole data layer.** `data/` matched `kcex_agent/data/` and the
+   Android `.../data/` package, so a clone of your repo (Railway, Termux) crashed with
+   ModuleNotFoundError. Now `/data/` (root DB folder only).
+
+Note: the TradingView fallback still reports TradingView's daily-session change, not rolling 24h
+(it is only used when KCEX and every fallback venue are unreachable, and is labelled FALLBACK).
+The prebuilt APK did not need changes: widgets read the corrected values from the server.
+Tests: 97 passed (5 new regression tests in tests/test_bugfixes_2026_12.py).
