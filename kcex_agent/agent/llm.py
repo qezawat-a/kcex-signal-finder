@@ -24,7 +24,14 @@ Every time the user asks about prices, % change, gainers/losers, volume, funding
 numbers from earlier messages in this chat are stale and must never be repeated as current. If a tool returns an
 error, say so plainly and show the error; do not fall back to earlier numbers. change_pct is the rolling 24h change,
 the same figure the KCEX app shows. Reply in plain text for a chat app: no Markdown (no **, no #, no tables with |);
-use short lines like "RIVER 1.1094 +44.1% vol 31.3M"."""
+use short lines like "RIVER 1.1094 +44.1% vol 31.3M".
+STRICT RULES:
+1. Do exactly what the user's LATEST message asks, nothing else. Earlier turns are context only.
+2. Do NOT call watchlist, daily_summary or open_signals unless the user explicitly asks for them. "Find signals" or
+   "scan the market" means the whole KCEX market (scan, or find_signals with no symbols), never the watchlist.
+3. If the user names coins, timeframes or a strategy, use exactly those.
+4. Never repeat a tool call with the same arguments. Use at most 4 tool calls, then answer with what you have.
+5. If the request is unclear, ask one short question instead of calling tools."""
 
 
 class LLMAgent:
@@ -56,6 +63,7 @@ class LLMAgent:
         now = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
         messages = [{"role": "system", "content": SYSTEM + f"\nCurrent time: {now}."}, *history,
                     {"role": "user", "content": text}]
+        seen: dict[str, str] = {}
         for _ in range(max_steps):
             try:
                 msg = await self._complete(messages)
@@ -68,8 +76,19 @@ class LLMAgent:
                 store.chat_add(chat_id, "assistant", answer)
                 return answer
             messages.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
-            results = await asyncio.gather(*(self._run(c) for c in calls))
-            for c, res in zip(calls, results):
+            # Identical repeat calls (the model looping on e.g. watchlist) are not re-run; the model
+            # is told to answer instead.
+            keys = [self._key(c) for c in calls]
+            todo = {}
+            for c, k in zip(calls, keys):
+                if k not in seen and k not in todo:
+                    todo[k] = c
+            results = await asyncio.gather(*(self._run(c) for c in todo.values()))
+            repeated = {k for k in keys if k in seen}
+            seen.update(zip(todo.keys(), results))
+            for c, k in zip(calls, keys):
+                res = seen[k] if k not in repeated else json.dumps(
+                    {"note": "Already called with these arguments - do not call it again; answer the user's request now."})
                 messages.append({"role": "tool", "tool_call_id": c.get("id", ""), "content": res})
         try:
             msg = await self._complete(messages + [{"role": "user", "content": "Answer now from the tool results above."}],
@@ -82,6 +101,15 @@ class LLMAgent:
         except SourceError:
             pass
         return "I hit the tool-step limit; please narrow the question."
+
+    @staticmethod
+    def _key(call: dict) -> str:
+        fn = call.get("function", {})
+        try:
+            args = json.dumps(json.loads(fn.get("arguments") or "{}"), sort_keys=True)
+        except ValueError:
+            args = fn.get("arguments") or ""
+        return f"{fn.get('name', '')}:{args}"
 
     async def _run(self, call: dict) -> str:
         fn = call.get("function", {})

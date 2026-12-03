@@ -1,6 +1,6 @@
 [project]
 name = "kcex-signal-finder"
-version = "1.0.1"
+version = "1.0.2"
 description = "Read-only KCEX USDT-M futures scanner, signal & strategy agent (Telegram/Slack/CLI/HTTP+WS API/Android widgets)"
 requires-python = ">=3.10"
 dependencies = ["websockets>=12"]

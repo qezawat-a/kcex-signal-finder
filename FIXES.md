@@ -1,3 +1,13 @@
+# Fixes in 1.0.2 (2026-12-03)
+
+1. **AI agent ignored the request and kept re-checking its own watchlist.** `find_signals` with no
+   coins fell back to the watchlist, and the model looped on the same tool calls. Now: no coins =
+   top-volume KCEX perps (whole market); the watchlist is used only when asked (`watchlist` arg,
+   `/signals wl`). Identical repeat tool calls are not re-run and the model is told to answer.
+   The system prompt says: do exactly the latest request, no watchlist/summary unless asked,
+   use the named coins, max 4 tool calls. (`agent/llm.py`, `agent/tools.py`, `agent/commands.py`)
+   Tip: send `/reset` once to clear old chat memory.
+
 # Fixes in 1.0.1 (2026-12-03)
 
 1. **24h % change was wrong (main bug: MEME +108% missing from the gainers list).**

@@ -189,10 +189,14 @@ async def signal(app, symbol, strategy: str = "ema_cross", timeframe: str | None
     return r
 
 
-@tool("find_signals", "Run strategies over symbols (watchlist or top volume) and return fresh triggers.",
-      {"symbols": SYMS, "strategies": {"type": "array", "items": S}, "timeframe": TF, "top": I})
-async def find_signals(app, symbols=None, strategies=None, timeframe: str | None = None, top: int = 20):
-    syms = _syms(symbols) or app.store.watchlist()
+@tool("find_signals", "Run strategies over symbols and return fresh triggers. With no symbols it scans the TOP-VOLUME "
+      "KCEX perpetuals (whole market), NOT the watchlist. Pass watchlist='default' only if the user asks for the watchlist.",
+      {"symbols": SYMS, "strategies": {"type": "array", "items": S}, "timeframe": TF, "top": I, "watchlist": S})
+async def find_signals(app, symbols=None, strategies=None, timeframe: str | None = None, top: int = 20,
+                       watchlist: str | None = None):
+    # Before 1.0.2 an empty symbol list fell back to the watchlist, so "find me signals" only ever
+    # re-checked the same few watchlist coins.
+    syms = _syms(symbols) or (app.store.watchlist(watchlist) if watchlist else [])
     if not syms:
         ts = sorted(await app.data.tickers(), key=lambda t: -t.volume_usdt)
         syms = [t.symbol for t in ts[: int(top)]]
@@ -285,7 +289,7 @@ async def delete_alert(app, id):  # noqa: A002
     return {"deleted": app.store.alert_delete(int(id))}
 
 
-@tool("watchlist", "Show / add / remove watchlist symbols.",
+@tool("watchlist", "Show / add / remove watchlist symbols. Call ONLY when the user explicitly mentions the watchlist.",
       {"action": {"type": "string", "enum": ["show", "add", "remove"]}, "symbols": SYMS, "name": S})
 async def watchlist(app, action: str = "show", symbols=None, name: str = "default"):
     if action == "add":
@@ -305,7 +309,7 @@ async def open_signals(app, status: str | None = None, limit: int = 20):
     return app.store.signals(status=status, limit=int(limit))
 
 
-@tool("daily_summary", "Market summary: BTC, gainers, losers, volume, funding extremes, watchlist, signal stats.")
+@tool("daily_summary", "Only when the user asks for a summary. Market summary: BTC, gainers, losers, volume, funding extremes, watchlist, signal stats.")
 async def daily_summary(app):
     return {"text": await app.daily_summary()}
 

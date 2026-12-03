@@ -18,7 +18,7 @@ HELP = """KCEX Signal Finder - read-only futures scanner (no trading)
 /ind BTC 1h               indicator snapshot
 /conf BTC [15m,1h,4h]     multi-timeframe confluence
 /signal BTC [strategy] [tf] [force]
-/signals                  run strategies on watchlist / top volume
+/signals [BTC ETH | wl]   strategies on given coins, else top volume (wl = watchlist)
 /bt BTC <strategy|"DSL"> [tf] [days]   backtest
 /strategies               list strategies & DSL
 /strategy add <name> long="..." short="..." [tf=15m]
@@ -105,7 +105,10 @@ async def _dispatch(app, cmd: str, a: list[str], rest: str, chat_id: str) -> str
                                             "timeframe": a[2] if len(a) > 2 else None, "force": force})
         return r.get("text") or f"No fresh {r['strategy']} trigger on {r['symbol']} {r['timeframe']} (close {fmt_price(r['close'])}). Add 'force' for levels anyway."
     if cmd == "signals":
-        rows = await call_tool(app, "find_signals", {"symbols": a or None})
+        if a and a[0].lower() in ("wl", "watch", "watchlist"):
+            rows = await call_tool(app, "find_signals", {"watchlist": a[1] if len(a) > 1 else "default"})
+        else:
+            rows = await call_tool(app, "find_signals", {"symbols": a or None})
         return "\n\n".join(r["text"] for r in rows) or "no fresh triggers"
     if cmd == "bt":
         if len(a) < 2:
