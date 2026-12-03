@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import logging
 import time
 from typing import Any
@@ -24,14 +25,26 @@ Every time the user asks about prices, % change, gainers/losers, volume, funding
 numbers from earlier messages in this chat are stale and must never be repeated as current. If a tool returns an
 error, say so plainly and show the error; do not fall back to earlier numbers. change_pct is the rolling 24h change,
 the same figure the KCEX app shows. Reply in plain text for a chat app: no Markdown (no **, no #, no tables with |);
-use short lines like "RIVER 1.1094 +44.1% vol 31.3M".
+use short lines like "<COIN> <price> <+x.x%> vol <y>M" filled ONLY from tool results.
 STRICT RULES:
 1. Do exactly what the user's LATEST message asks, nothing else. Earlier turns are context only.
 2. Do NOT call watchlist, daily_summary or open_signals unless the user explicitly asks for them. "Find signals" or
    "scan the market" means the whole KCEX market (scan, or find_signals with no symbols), never the watchlist.
 3. If the user names coins, timeframes or a strategy, use exactly those.
 4. Never repeat a tool call with the same arguments. Use at most 4 tool calls, then answer with what you have.
-5. If the request is unclear, ask one short question instead of calling tools."""
+5. If the request is unclear, ask one short question instead of calling tools.
+6. Every price, %, volume and coin list you write must come from a tool result in THIS turn. Never write "Done" for a
+   change (watchlist, alert, strategy) unless the tool for it returned success in this turn.
+7. "Top gainers/losers" = top_tickers (category crypto unless the user says stocks/RWA/all). To put them in the
+   watchlist call watchlist action=set from_top=gainers limit=N."""
+
+
+_DATA_RE = re.compile(r"[-+]?\d+(?:\.\d+)?\s?%|\b[A-Z0-9]{2,}_USDT\b|\b(?:done|updated|added|removed|set)\b",
+                      re.IGNORECASE)
+
+
+def _looks_like_data(text: str) -> bool:
+    return len(_DATA_RE.findall(text)) >= 2
 
 
 class LLMAgent:
@@ -64,12 +77,21 @@ class LLMAgent:
         messages = [{"role": "system", "content": SYSTEM + f"\nCurrent time: {now}."}, *history,
                     {"role": "user", "content": text}]
         seen: dict[str, str] = {}
+        nudged = False
         for _ in range(max_steps):
             try:
                 msg = await self._complete(messages)
             except SourceError as e:
                 return f"LLM request failed: {e}"
             calls = msg.get("tool_calls") or []
+            if not calls and not seen and not nudged and _looks_like_data(msg.get("content") or ""):
+                # The model answered with prices/% or claimed a change without calling any tool:
+                # that is invented or stale data. Make it use the tools.
+                nudged = True
+                messages.append({"role": "assistant", "content": msg.get("content") or ""})
+                messages.append({"role": "user", "content": "You did not call any tool, so those numbers/changes are not "
+                                 "real. Call the right tool now and answer only from its result."})
+                continue
             if not calls:
                 answer = (msg.get("content") or "").strip() or "(no answer)"
                 store.chat_add(chat_id, "user", text)

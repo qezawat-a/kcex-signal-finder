@@ -1,3 +1,15 @@
+# Fixes in 1.0.3 (2026-12-03)
+
+1. **AI agent invented numbers and said "Done" without doing anything** (watchlist "top gainers" came back
+   with FLOW +53%, B2 +48%, BTC 87,819 while KCEX showed STRK +46%, ALGO +32%, BTC ~53,800). The prompt's
+   sample line "RIVER 1.1094 +44.1%" was being copied; it is now a placeholder. If the model answers with
+   prices/% or "done" without calling any tool, it is sent back once to call the tool. New rules: every number
+   must come from a tool in the same turn.
+2. **Watchlist from the live market, picked by the server:** `watchlist` tool action `set` / `clear` and
+   `from_top=gainers|losers|volume|...` + `limit`. Command: `/watch top gainers 10`, `/watch set BTC ETH`, `/watch clear`.
+3. **Cryptocurrency vs RWA like the KCEX app:** gainers/losers default to crypto perps only; stock/ETF/commodity
+   perps (QNTX, IONQ, MINIMAX...) are `category=rwa`. `/top gainers 10 rwa`, `/top gainers 10 all`.
+
 # Fixes in 1.0.2 (2026-12-03)
 
 1. **AI agent ignored the request and kept re-checking its own watchlist.** `find_signals` with no

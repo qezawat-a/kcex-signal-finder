@@ -56,3 +56,66 @@ def test_find_signals_ignores_watchlist_by_default():
     assert seen["syms"] == ["BTC_USDT", "SOL_USDT"]
     asyncio.run(tools.find_signals(app, watchlist="default"))
     assert seen["syms"] == ["DOGE_USDT"]
+
+
+class _Store:
+    def __init__(self):
+        self.w = {"default": ["DOGE_USDT", "RIVER_USDT"]}
+
+    def watchlist(self, name="default"):
+        return list(self.w.get(name, []))
+
+    def watchlists(self):
+        return dict(self.w)
+
+    def watch_add(self, syms, name="default"):
+        for s in syms:
+            if s not in self.w.setdefault(name, []):
+                self.w[name].append(s)
+
+    def watch_remove(self, syms, name="default"):
+        self.w[name] = [s for s in self.w.get(name, []) if s not in syms]
+
+
+class _Data:
+    async def tickers(self):
+        T = lambda s, c, v=1e6: SimpleNamespace(symbol=s, last=1.0, change_pct=c, volume_usdt=v, funding_rate=None, source="kcex")
+        return [T("STRK_USDT", 44.8), T("QNTX_USDT", 33.5), T("ALGO_USDT", 31.8), T("BTC_USDT", -9.6), T("RIVER_USDT", 20.8)]
+
+    async def contracts(self):
+        C = lambda s, cp: SimpleNamespace(symbol=s, concepts=cp)
+        return [C("QNTX_USDT", ["common_section_stock"]), C("STRK_USDT", []), C("ALGO_USDT", []), C("BTC_USDT", []),
+                C("RIVER_USDT", [])]
+
+
+def test_watchlist_set_from_top_gainers_crypto_only():
+    from kcex_agent.agent import tools
+    app = SimpleNamespace(data=_Data(), store=_Store())
+    r = asyncio.run(tools.watchlist(app, action="set", from_top="gainers", limit=3))
+    assert r["symbols"] == ["STRK_USDT", "ALGO_USDT", "RIVER_USDT"]  # stock perp QNTX excluded, old list replaced
+    assert r["live"]["STRK_USDT"]["change_pct"] == 44.8
+    rows = asyncio.run(tools.top_tickers(app, sort="gainers", limit=2, category="rwa"))
+    assert [x["symbol"] for x in rows] == ["QNTX_USDT"]
+
+
+def test_answer_with_numbers_but_no_tool_is_rejected(monkeypatch):
+    app = SimpleNamespace(s=SimpleNamespace(llm_api_key="k", llm_base_url="http://x", llm_model="m", llm_temperature=0),
+                          store=FakeStore())
+    agent = LLMAgent(app)
+    step = {"n": 0}
+
+    async def fake_complete(messages, tools=True):
+        step["n"] += 1
+        if step["n"] == 1:
+            return {"content": "Done. FLOW_USDT +53.44%, B2_USDT +48.41%"}
+        if step["n"] == 2:
+            return {"tool_calls": [{"id": "1", "function": {"name": "watchlist",
+                                                            "arguments": '{"action":"set","from_top":"gainers"}'}}]}
+        return {"content": "real answer"}
+
+    async def fake_run(call):
+        return json.dumps({"symbols": ["STRK_USDT"]})
+
+    monkeypatch.setattr(agent, "_complete", fake_complete)
+    monkeypatch.setattr(agent, "_run", fake_run)
+    assert asyncio.run(agent.chat("Change the watchlist to 10 top gainers")) == "real answer"

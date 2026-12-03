@@ -72,23 +72,47 @@ async def get_price(app, symbols):
     return out
 
 
-@tool("top_tickers", "List KCEX perpetuals sorted by 24h volume / rolling-24h % change (same 24h % as the KCEX app) / funding. "
-      "Use sort=gainers for 'top gainers / biggest 24h growth'.",
-      {"sort": {"type": "string", "enum": ["volume", "gainers", "losers", "abs_change", "funding_high", "funding_low"]},
-       "limit": I, "min_volume": N})
-async def top_tickers(app, sort: str = "volume", limit: int = 15, min_volume: float = 0):
+RWA_CONCEPTS = {"common_section_stock", "common_section_etf", "common_section_commodities", "common_section_metals",
+                "common_section_hongkongstocks", "common_section_koreastocks"}
+
+
+async def _rwa_symbols(app) -> set[str]:
+    """Stock / ETF / commodity perps (the KCEX app's RWA tab). Everything else is the Cryptocurrency tab."""
+    try:
+        cs = await app.data.contracts()
+    except Exception:  # noqa: BLE001
+        return set()
+    return {c.symbol for c in cs if RWA_CONCEPTS & set(getattr(c, "concepts", []) or [])}
+
+
+async def ranked_tickers(app, sort: str = "volume", limit: int = 15, min_volume: float = 0, category: str = "crypto"):
     sort = {"gainer": "gainers", "change": "gainers", "top_gainers": "gainers", "loser": "losers",
             "vol": "volume"}.get(str(sort).lower(), str(sort).lower())
     if sort not in ("volume", "gainers", "losers", "abs_change", "funding_high", "funding_low"):
         sort = "volume"
+    category = str(category or "crypto").lower()
     ts = [t for t in await app.data.tickers() if t.volume_usdt >= float(min_volume or 0)]
+    if category in ("crypto", "rwa"):
+        rwa = await _rwa_symbols(app)
+        if rwa:
+            ts = [t for t in ts if (t.symbol in rwa) == (category == "rwa")]
     key = {"volume": lambda t: -t.volume_usdt, "gainers": lambda t: -t.change_pct, "losers": lambda t: t.change_pct,
            "abs_change": lambda t: -abs(t.change_pct), "funding_high": lambda t: -(t.funding_rate or 0),
            "funding_low": lambda t: (t.funding_rate or 0)}[sort]
     ts.sort(key=key)
-    return [{"symbol": t.symbol, "last": t.last, "change_pct": t.change_pct, "volume_usdt": round(t.volume_usdt),
+    return ts[: max(1, int(limit or 15))]
+
+
+@tool("top_tickers", "List KCEX perpetuals sorted by 24h volume / rolling-24h % change (same 24h % as the KCEX app) / funding. "
+      "Use sort=gainers for 'top gainers / biggest 24h growth'. category: crypto (default, the app's Cryptocurrency tab), "
+      "rwa (stocks/ETF/commodities, the app's RWA tab) or all.",
+      {"sort": {"type": "string", "enum": ["volume", "gainers", "losers", "abs_change", "funding_high", "funding_low"]},
+       "limit": I, "min_volume": N, "category": {"type": "string", "enum": ["crypto", "rwa", "all"]}})
+async def top_tickers(app, sort: str = "volume", limit: int = 15, min_volume: float = 0, category: str = "crypto"):
+    ts = await ranked_tickers(app, sort, limit, min_volume, category)
+    return [{"symbol": t.symbol, "last": t.last, "change_pct": round(t.change_pct, 2), "volume_usdt": round(t.volume_usdt),
              "funding_pct": None if t.funding_rate is None else round(t.funding_rate * 100, 4), "source": _label(t.source)}
-            for t in ts[: int(limit)]]
+            for t in ts]
 
 
 @tool("indicators", "Indicator snapshot for a symbol/timeframe: RSI, MACD, EMAs, BB, ATR, ADX, Supertrend, VWAP, Ichimoku, StochRSI, divergence and active condition tags.",
@@ -289,14 +313,32 @@ async def delete_alert(app, id):  # noqa: A002
     return {"deleted": app.store.alert_delete(int(id))}
 
 
-@tool("watchlist", "Show / add / remove watchlist symbols. Call ONLY when the user explicitly mentions the watchlist.",
-      {"action": {"type": "string", "enum": ["show", "add", "remove"]}, "symbols": SYMS, "name": S})
-async def watchlist(app, action: str = "show", symbols=None, name: str = "default"):
-    if action == "add":
-        app.store.watch_add(_syms(symbols), name)
+@tool("watchlist", "Show / add / remove / set (replace) / clear the watchlist. Call ONLY when the user mentions the watchlist. "
+      "To fill it from the live market (e.g. 'watchlist = 10 top gainers'), use action=set with from_top=gainers and "
+      "limit=10 - the server picks the coins itself; never type coin lists from memory.",
+      {"action": {"type": "string", "enum": ["show", "add", "remove", "set", "clear"]}, "symbols": SYMS, "name": S,
+       "from_top": {"type": "string", "enum": ["gainers", "losers", "volume", "abs_change", "funding_high", "funding_low"]},
+       "limit": I, "category": {"type": "string", "enum": ["crypto", "rwa", "all"]}})
+async def watchlist(app, action: str = "show", symbols=None, name: str = "default", from_top: str | None = None,
+                    limit: int = 10, category: str = "crypto"):
+    syms = _syms(symbols)
+    live = {}
+    if from_top:
+        ts = await ranked_tickers(app, from_top, limit, 0, category)
+        syms = [t.symbol for t in ts]
+        live = {t.symbol: {"last": t.last, "change_pct": round(t.change_pct, 2), "source": _label(t.source)} for t in ts}
+        if action == "show":
+            action = "set"
+    if action in ("set", "clear"):
+        app.store.watch_remove(app.store.watchlist(name), name)
+    if action in ("add", "set"):
+        app.store.watch_add(syms, name)
     elif action == "remove":
-        app.store.watch_remove(_syms(symbols), name)
-    return {"name": name, "symbols": app.store.watchlist(name), "all": app.store.watchlists()}
+        app.store.watch_remove(syms, name)
+    out = {"name": name, "action": action, "symbols": app.store.watchlist(name), "all": app.store.watchlists()}
+    if live:
+        out["live"] = live
+    return out
 
 
 @tool("signal_stats", "Accuracy of recorded signals (TP/SL outcomes) per strategy.", {"days": N, "strategy": S})

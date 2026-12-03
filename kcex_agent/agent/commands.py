@@ -12,7 +12,7 @@ from .tools import call_tool
 
 HELP = """KCEX Signal Finder - read-only futures scanner (no trading)
 /price BTC ETH            price, 24h %, funding, OI
-/top [volume|gainers|losers|funding_high|funding_low]
+/top [volume|gainers|losers|funding_high|funding_low] [N] [crypto|rwa|all]
 /scan <preset>            presets: {presets}
 /scanx <json params>      custom scan, e.g. /scanx {{"min_abs_change":5,"condition":"rsi(14)<30"}}
 /ind BTC 1h               indicator snapshot
@@ -24,7 +24,7 @@ HELP = """KCEX Signal Finder - read-only futures scanner (no trading)
 /strategy add <name> long="..." short="..." [tf=15m]
 /alert BTC > 65000 | eth move 2% 5m | btc 15m rsi(14) < 30 | funding 0.1% | whale 500k | scan breakouts | listing
 /alerts  /delalert <id>
-/watch [add|remove] BTC ETH
+/watch [add|remove|set] BTC ETH | /watch top gainers 10 | /watch clear
 /book BTC   /trades BTC [min_usdt]   /funding BTC   /info BTC   /new
 /stats [days]   /open   /summary   /status
 /set auto_scan on | scan_interval 15 | min_signal_score 75 | daily_summary_hour 9
@@ -71,7 +71,11 @@ async def _dispatch(app, cmd: str, a: list[str], rest: str, chat_id: str) -> str
                          + (f" fund {r['funding_rate_pct']:+.4f}%" if r.get('funding_rate_pct') is not None else "")
                          + _src(r['source']) for r in rows)
     if cmd == "top":
-        rows = await call_tool(app, "top_tickers", {"sort": a[0] if a else "volume", "limit": 15})
+        cat = next((x for x in a if x in ("crypto", "rwa", "all")), "crypto")
+        rest_a = [x for x in a if x not in ("crypto", "rwa", "all")]
+        n = next((int(x) for x in rest_a if x.isdigit()), 15)
+        srt = next((x for x in rest_a if not x.isdigit()), "volume")
+        rows = await call_tool(app, "top_tickers", {"sort": srt, "limit": n, "category": cat})
         return "\n".join(f"{i + 1}. {r['symbol']} {fmt_price(r['last'])} ({r['change_pct']:+.2f}%) ${r['volume_usdt'] / 1e6:.1f}M"
                          + (f" f {r['funding_pct']:+.3f}%" if r['funding_pct'] is not None else "") for i, r in enumerate(rows)) \
             + (_src(rows[0]["source"]) if rows else "")
@@ -139,8 +143,18 @@ async def _dispatch(app, cmd: str, a: list[str], rest: str, chat_id: str) -> str
     if cmd == "delalert":
         return _fmt(await call_tool(app, "delete_alert", {"id": int(a[0])}))
     if cmd == "watch":
-        if a and a[0] in ("add", "remove"):
+        if a and a[0] == "top":  # /watch top gainers 10 [crypto|rwa|all]
+            cat = next((x for x in a if x in ("crypto", "rwa", "all")), "crypto")
+            n = next((int(x) for x in a if x.isdigit()), 10)
+            srt = next((x for x in a[1:] if not x.isdigit() and x not in ("crypto", "rwa", "all")), "gainers")
+            r = await call_tool(app, "watchlist", {"action": "set", "from_top": srt, "limit": n, "category": cat})
+            live = r.get("live", {})
+            return "👀 watchlist = top " + f"{n} {srt}:\n" + "\n".join(
+                f"{s_} {fmt_price(live[s_]['last'])} ({live[s_]['change_pct']:+.2f}%)" if s_ in live else s_ for s_ in r["symbols"])
+        if a and a[0] in ("add", "remove", "set"):
             r = await call_tool(app, "watchlist", {"action": a[0], "symbols": a[1:]})
+        elif a and a[0] == "clear":
+            r = await call_tool(app, "watchlist", {"action": "clear"})
         else:
             r = await call_tool(app, "watchlist", {"action": "show"})
         return "👀 " + (", ".join(r["symbols"]) or "(empty)")
