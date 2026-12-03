@@ -220,7 +220,7 @@ async def find_signals(app, symbols=None, strategies=None, timeframe: str | None
                        watchlist: str | None = None):
     # Before 1.0.2 an empty symbol list fell back to the watchlist, so "find me signals" only ever
     # re-checked the same few watchlist coins.
-    syms = _syms(symbols) or (app.store.watchlist(watchlist) if watchlist else [])
+    syms = _syms(symbols) or (app.store.watchlist(watchlist) if watchlist else []) or list(app.store.get("rt:scan_only", None) or [])
     if not syms:
         ts = sorted(await app.data.tickers(), key=lambda t: -t.volume_usdt)
         syms = [t.symbol for t in ts[: int(top)]]
@@ -376,16 +376,34 @@ async def new_listings(app, days: float = 7):
 
 
 @tool("settings", "Show or change runtime settings: auto_scan (bool), scan_interval (s, >=15), min_signal_score (0-100), "
-      "daily_summary_hour (-1 off).", {"set": {"type": "object"}})
+      "daily_summary_hour (-1 off), scan_only (list of coins: every scan/auto-scan/signal search checks ONLY these; "
+      "'off' or [] = whole market; 'watchlist' = current watchlist). Use scan_only when the user says 'only scan X, Y'.",
+      {"set": {"type": "object"}})
 async def settings_tool(app, set: dict | None = None):  # noqa: A002
     allowed = {"auto_scan": bool, "scan_interval": int, "min_signal_score": float, "daily_summary_hour": int}
-    for k, v in (set or {}).items():
+    set = dict(set or {})  # noqa: A001
+    if "scan_only" in set:
+        set_scan_only(app, set.pop("scan_only"))
+    for k, v in set.items():
         if k in allowed:
             v = allowed[k](v if not isinstance(v, str) or allowed[k] is not bool else v.lower() in ("1", "true", "on", "yes"))
             if k == "scan_interval":
                 v = max(15, v)
             app.set_runtime(k, v)
-    return {k: app.runtime(k, getattr(app.s, k)) for k in allowed}
+    out = {k: app.runtime(k, getattr(app.s, k)) for k in allowed}
+    out["scan_only"] = app.store.get("rt:scan_only", None) or "off (whole market)"
+    return out
+
+
+def set_scan_only(app, value) -> list[str]:
+    if isinstance(value, str) and value.strip().lower() in ("", "off", "none", "all", "clear", "false", "0"):
+        syms: list[str] = []
+    elif isinstance(value, str) and value.strip().lower() in ("watchlist", "wl"):
+        syms = app.store.watchlist()
+    else:
+        syms = _syms(value)
+    app.store.set("rt:scan_only", syms or None)
+    return syms
 
 
 @tool("explain_dsl", "Validate a DSL condition and show the reference.", {"expr": S})

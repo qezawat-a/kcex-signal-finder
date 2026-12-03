@@ -1,3 +1,10 @@
+# 1.0.4 (2026-12-03)
+
+**Scan only the coins you choose.** `/only STRK RIVER BTC` limits every scan to those coins: auto-scan
+signals, `/scan` presets, scan alarms, `/signals` and the AI agent. `/only wl` = use the watchlist,
+`/only off` = whole market again, `/only` shows the current list. The AI agent understands
+"only scan X and Y" (settings `scan_only`).
+
 # Fixes in 1.0.3 (2026-12-03)
 
 1. **AI agent invented numbers and said "Done" without doing anything** (watchlist "top gainers" came back

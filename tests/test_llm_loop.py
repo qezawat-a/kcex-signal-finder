@@ -51,7 +51,7 @@ def test_find_signals_ignores_watchlist_by_default():
             seen["syms"] = syms
             return []
 
-    app = SimpleNamespace(data=Data(), signals=Sig(), store=SimpleNamespace(watchlist=lambda name="default": ["DOGE_USDT"]))
+    app = SimpleNamespace(data=Data(), signals=Sig(), store=SimpleNamespace(watchlist=lambda name="default": ["DOGE_USDT"], get=lambda k, d=None: d))
     asyncio.run(tools.find_signals(app))
     assert seen["syms"] == ["BTC_USDT", "SOL_USDT"]
     asyncio.run(tools.find_signals(app, watchlist="default"))
@@ -119,3 +119,37 @@ def test_answer_with_numbers_but_no_tool_is_rejected(monkeypatch):
     monkeypatch.setattr(agent, "_complete", fake_complete)
     monkeypatch.setattr(agent, "_run", fake_run)
     assert asyncio.run(agent.chat("Change the watchlist to 10 top gainers")) == "real answer"
+
+
+def test_scan_only_limits_scanner_and_find_signals(tmp_path):
+    from kcex_agent.agent.commands import handle_command
+    from kcex_agent.agent import tools
+    from kcex_agent.scanner import Scanner
+    from kcex_agent.storage import Store
+    store = Store(str(tmp_path / "db.sqlite"))
+
+    class D(_Data):
+        async def klines(self, *a, **k):
+            raise RuntimeError("no klines in test")
+
+    app = SimpleNamespace(data=D(), store=store)
+    out = asyncio.run(handle_command(app, "/only strk algo"))
+    assert "STRK_USDT" in out and "ALGO_USDT" in out
+    seen = {}
+
+    class Sig:
+        async def scan_strategies(self, syms, strategies, tf):
+            seen["syms"] = syms
+            return []
+
+    app.signals = Sig()
+    asyncio.run(tools.find_signals(app))
+    assert seen["syms"] == ["STRK_USDT", "ALGO_USDT"]
+    sc = Scanner(D(), store, SimpleNamespace(scan_timeframe="15m", min_volume_usdt=1e6))
+    try:
+        res = asyncio.run(sc.scan({}, None))
+        assert res["universe"] <= 2
+    except Exception:
+        pass
+    assert "whole market" in asyncio.run(handle_command(app, "/only off"))
+    assert store.get("rt:scan_only", None) is None

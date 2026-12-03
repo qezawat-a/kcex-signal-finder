@@ -24,6 +24,7 @@ HELP = """KCEX Signal Finder - read-only futures scanner (no trading)
 /strategy add <name> long="..." short="..." [tf=15m]
 /alert BTC > 65000 | eth move 2% 5m | btc 15m rsi(14) < 30 | funding 0.1% | whale 500k | scan breakouts | listing
 /alerts  /delalert <id>
+/only BTC ETH SOL         scan ONLY these coins (auto-scan, /scan, alarms, AI) · /only wl · /only off
 /watch [add|remove|set] BTC ETH | /watch top gainers 10 | /watch clear
 /book BTC   /trades BTC [min_usdt]   /funding BTC   /info BTC   /new
 /stats [days]   /open   /summary   /status
@@ -142,6 +143,13 @@ async def _dispatch(app, cmd: str, a: list[str], rest: str, chat_id: str) -> str
                          for r in rows) or "no active alerts"
     if cmd == "delalert":
         return _fmt(await call_tool(app, "delete_alert", {"id": int(a[0])}))
+    if cmd == "only":  # /only BTC ETH SOL | /only wl | /only off | /only
+        from .tools import set_scan_only
+        if a:
+            syms = set_scan_only(app, a[0] if len(a) == 1 and a[0].lower() in ("off", "all", "wl", "watchlist", "clear") else a)
+            return ("🎯 scan only: " + ", ".join(syms)) if syms else "🌐 scanning the whole market again"
+        cur = app.store.get("rt:scan_only", None)
+        return ("🎯 scan only: " + ", ".join(cur)) if cur else "🌐 whole market (set with /only BTC ETH)"
     if cmd == "watch":
         if a and a[0] == "top":  # /watch top gainers 10 [crypto|rwa|all]
             cat = next((x for x in a if x in ("crypto", "rwa", "all")), "crypto")

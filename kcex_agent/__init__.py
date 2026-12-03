@@ -2,5 +2,5 @@
 
 No trading, no orders, no account, no API keys. Public market data only.
 """
-__version__ = "1.0.3"
+__version__ = "1.0.4"
 APP_NAME = "KCEX Signal Finder"

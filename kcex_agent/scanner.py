@@ -136,6 +136,13 @@ class Scanner:
         tickers = await self.data.tickers()
         min_vol = float(p.get("min_volume", self.s.min_volume_usdt if self.s else 1e6))
         universe = p.get("symbols")
+        if not universe and self.store is not None:
+            # "Scan only these coins" (runtime setting scan_only, /only BTC ETH): every scan without an
+            # explicit symbol list - auto-scan, presets, scan alarms, AI agent - is limited to them.
+            only = self.store.get("rt:scan_only", None)
+            if only:
+                universe = list(only)
+                p.setdefault("min_volume", 0)
         if isinstance(universe, str) and self.store is not None and not any(c in universe for c in ",_"):
             universe = self.store.watchlist(universe)
         if universe:

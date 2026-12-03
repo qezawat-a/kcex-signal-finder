@@ -36,7 +36,9 @@ STRICT RULES:
 6. Every price, %, volume and coin list you write must come from a tool result in THIS turn. Never write "Done" for a
    change (watchlist, alert, strategy) unless the tool for it returned success in this turn.
 7. "Top gainers/losers" = top_tickers (category crypto unless the user says stocks/RWA/all). To put them in the
-   watchlist call watchlist action=set from_top=gainers limit=N."""
+   watchlist call watchlist action=set from_top=gainers limit=N.
+8. "Only scan X, Y" / "فقط اینا رو اسکن کن" = settings set {"scan_only": ["X","Y"]}; "scan everything again" =
+   {"scan_only": "off"}. While scan_only is set, never scan or signal other coins unless the user names them."""
 
 
 _DATA_RE = re.compile(r"[-+]?\d+(?:\.\d+)?\s?%|\b[A-Z0-9]{2,}_USDT\b|\b(?:done|updated|added|removed|set)\b",
